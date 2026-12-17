@@ -1,6 +1,6 @@
-## v1.0.80-pre.2 (prerelease)
+## v1.0.80 (patch)
 
-Changes since v1.0.80-pre.1:
+Changes since v1.0.79:
 
-- Bump Polyfill from 11.4.5 to 12.0.0 (dependabot[bot])
+- Pin System.Text.Json to 10.0.16 and enable transitive pinning (#158) (matt-edmondson)
 
