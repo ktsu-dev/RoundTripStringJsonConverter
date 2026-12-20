@@ -192,16 +192,22 @@ public class RoundTripStringJsonConverterFactory : JsonConverterFactory
 		method.DeclaringType == typeof(object);
 
 	/// <summary>
-	/// Determines whether a method can convert a string to the specified type: its first parameter is a
-	/// string, it returns the type, and every further parameter is an <see cref="IFormatProvider"/> or optional.
+	/// Determines whether a method can convert a string to the specified type: it has a body, its first
+	/// parameter is a string, it returns the type, and every further parameter is an
+	/// <see cref="IFormatProvider"/> or optional.
 	/// </summary>
+	/// <remarks>
+	/// An interface's <c>static abstract</c> member has no body to invoke: reflection rejects the call with
+	/// <see cref="BadImageFormatException"/>, so such a method can't be used (#163).
+	/// </remarks>
 	/// <param name="method">The candidate method.</param>
 	/// <param name="type">The type to convert to.</param>
 	/// <returns>True if the method can be invoked by <see cref="BuildArguments"/>; otherwise, false.</returns>
 	private static bool IsUsableConversionMethod(MethodInfo method, Type type)
 	{
 		ParameterInfo[] parameters = method.GetParameters();
-		return parameters.Length > 0 &&
+		return !method.IsAbstract &&
+			parameters.Length > 0 &&
 			parameters[0].ParameterType == typeof(string) &&
 			parameters.Skip(1).All(p => p.ParameterType == typeof(IFormatProvider) || p.IsOptional) &&
 			method.ReturnType == type;
