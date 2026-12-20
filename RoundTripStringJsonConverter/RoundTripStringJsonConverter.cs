@@ -2,6 +2,7 @@
 
 namespace ktsu.RoundTripStringJsonConverter;
 
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -22,6 +23,12 @@ public class RoundTripStringJsonConverterFactory : JsonConverterFactory
 	/// Supported method names for string conversion, in order of preference.
 	/// </summary>
 	private static readonly string[] SupportedMethodNames = ["FromString", "Parse", "Create", "Convert"];
+
+	/// <summary>
+	/// Whether each runtime type written through an abstract or interface declared type overrides
+	/// <see cref="object.ToString"/>, as <see cref="OverridesToString"/> decides it.
+	/// </summary>
+	private static readonly ConcurrentDictionary<Type, bool> RuntimeTypeOverridesToString = new();
 
 	/// <summary>
 	/// Built-in types that should not be converted by this converter.
@@ -332,7 +339,8 @@ public class RoundTripStringJsonConverterFactory : JsonConverterFactory
 	/// below <see cref="object"/> and <see cref="ValueType"/>. Without an override, <c>ToString()</c>
 	/// returns the type's name and the value's data would be lost on write. An abstract class or an
 	/// interface passes: no instance of it exists, so the value written is always a derived or implementing
-	/// type, which supplies <c>ToString()</c> itself.
+	/// type, which supplies <c>ToString()</c> itself. That derived type is checked here too, when a value
+	/// is written (see <c>EnsureRuntimeTypeOverridesToString</c>).
 	/// </summary>
 	/// <remarks>
 	/// The <c>ToString()</c> the compiler synthesizes for a <c>record</c> or <c>record struct</c> does not
@@ -462,9 +470,35 @@ public class RoundTripStringJsonConverterFactory : JsonConverterFactory
 		/// <param name="value">The value to format.</param>
 		/// <returns>The string representation of the value.</returns>
 		/// <exception cref="JsonException">Thrown when the value's <c>ToString()</c> returns null.</exception>
-		private static string FormatNonNullValue(T value) =>
-			FormatValue(value)
-			?? throw new JsonException($"Cannot write a {typeof(T)} because its ToString() returned null, which {nameof(RoundTripStringJsonConverterFactory)} can't read back.");
+		private static string FormatNonNullValue(T value)
+		{
+			EnsureRuntimeTypeOverridesToString(value);
+			return FormatValue(value)
+				?? throw new JsonException($"Cannot write a {typeof(T)} because its ToString() returned null, which {nameof(RoundTripStringJsonConverterFactory)} can't read back.");
+		}
+
+		/// <summary>
+		/// Refuses a value whose runtime type doesn't supply its own <c>ToString()</c>, when the declared type
+		/// is abstract or an interface. <see cref="CanConvert"/> lets such a declared type through on the
+		/// assumption that every derived type overrides <c>ToString()</c>; a derived type that doesn't, or a
+		/// record relying on its generated debug form, would otherwise be written as a string no conversion
+		/// method reads back.
+		/// </summary>
+		/// <param name="value">The value to be written.</param>
+		/// <exception cref="JsonException">Thrown when the value's runtime type doesn't override <c>ToString()</c>.</exception>
+		private static void EnsureRuntimeTypeOverridesToString(T value)
+		{
+			if (!typeof(T).IsAbstract || value is null)
+			{
+				return;
+			}
+
+			Type runtimeType = value.GetType();
+			if (!RuntimeTypeOverridesToString.GetOrAdd(runtimeType, OverridesToString))
+			{
+				throw new JsonException($"Cannot write a {runtimeType} as {typeof(T)} because {runtimeType} doesn't override ToString(), so {nameof(RoundTripStringJsonConverterFactory)} can't write it in a form that reads back.");
+			}
+		}
 
 		/// <summary>
 		/// Gets a value indicating whether null values should be handled by this converter.
