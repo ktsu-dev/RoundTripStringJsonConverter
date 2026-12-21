@@ -1,7 +1,6 @@
-## v1.0.82 (patch)
+## v1.0.83-pre.1 (prerelease)
 
-Changes since v1.0.81:
+Changes since v1.0.82:
 
-- Refuse a derived type without ToString when writing an abstract declared type [patch] (Claude)
-- Decline a static abstract conversion method [patch] (Claude)
+- Bump the ktsu group with 1 update (dependabot[bot])
 
