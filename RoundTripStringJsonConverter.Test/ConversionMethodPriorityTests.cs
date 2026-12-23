@@ -165,4 +165,58 @@ public class ConversionMethodPriorityTests
 		Assert.IsNotNull(result);
 		Assert.AreEqual("Parse:test", result.Value, "Parse should be used because FromString<TEncoding> cannot be closed over the type");
 	}
+
+	/// <summary>
+	/// Class whose generic FromString closes over the class without complaint, but whose type parameter is a tag,
+	/// not the result type. Closing it over the class is a guess, so Parse must be used instead (#145).
+	/// </summary>
+	public sealed class Tagged(string value)
+	{
+		public string V { get; } = value;
+
+		public static Tagged FromString<TTag>(string s) => new(typeof(TTag).Name + ":" + s);
+
+		public static Tagged Parse(string s) => new(s);
+
+		public override string ToString() => V;
+	}
+
+	[TestMethod]
+	public void Generic_FromString_Whose_Type_Parameter_Is_Not_The_Result_Should_Fall_Back_To_Parse()
+	{
+		JsonSerializerOptions options = GetOptions();
+
+		string json = JsonSerializer.Serialize(Tagged.Parse("abc"), options);
+		Tagged? result = JsonSerializer.Deserialize<Tagged>(json, options);
+
+		Assert.AreEqual("\"abc\"", json);
+		Assert.IsNotNull(result);
+		Assert.AreEqual("abc", result.V, "Parse should be used because FromString<TTag>'s type parameter is not its result type");
+	}
+
+	/// <summary>
+	/// Class whose generic FromString returns its own type parameter, so closing it over the class is exact and it
+	/// keeps its priority over Parse.
+	/// </summary>
+	public sealed class SelfTypedGenericFromString(string value)
+	{
+		public string Value { get; } = value;
+
+		public static T FromString<T>(string value) where T : class => (T)(object)new SelfTypedGenericFromString($"FromString:{value}");
+
+		public static SelfTypedGenericFromString Parse(string value) => new($"Parse:{value}");
+
+		public override string ToString() => Value;
+	}
+
+	[TestMethod]
+	public void Generic_FromString_Returning_Its_Type_Parameter_Should_Still_Be_Preferred_Over_Parse()
+	{
+		JsonSerializerOptions options = GetOptions();
+
+		SelfTypedGenericFromString? result = JsonSerializer.Deserialize<SelfTypedGenericFromString>("\"test\"", options);
+
+		Assert.IsNotNull(result);
+		Assert.AreEqual("FromString:test", result.Value);
+	}
 }
