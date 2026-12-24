@@ -120,9 +120,27 @@ public class RoundTripStringJsonConverterFactory : JsonConverterFactory
 	private static MethodInfo? FindStringConversionMethod(Type type)
 	{
 		MethodInfo[] publicStaticMethods = type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.FlattenHierarchy);
+
+		// A generic method whose type parameter isn't its result type (Tagged FromString<TTag>(string))
+		// can be closed over the type, but that is a guess at what the parameter means, and the guess
+		// changes the value on every round trip when it is wrong (#145). Take such a method only when no
+		// method of any name converts the type without guessing.
+		return FindStringConversionMethodInTier(type, publicStaticMethods, allowGuessedClosure: false)
+			?? FindStringConversionMethodInTier(type, publicStaticMethods, allowGuessedClosure: true);
+	}
+
+	/// <summary>
+	/// Finds a suitable string conversion method for the specified type among its public static methods.
+	/// </summary>
+	/// <param name="type">The type to check for conversion methods.</param>
+	/// <param name="publicStaticMethods">The type's public static methods.</param>
+	/// <param name="allowGuessedClosure">Whether a generic method may be closed over the type when its type parameter is not its result type.</param>
+	/// <returns>The method info if found, null otherwise.</returns>
+	private static MethodInfo? FindStringConversionMethodInTier(Type type, MethodInfo[] publicStaticMethods, bool allowGuessedClosure)
+	{
 		foreach (string methodName in SupportedMethodNames)
 		{
-			MethodInfo[] methods = GetUsableConversionMethods(publicStaticMethods, methodName, type);
+			MethodInfo[] methods = GetUsableConversionMethods(publicStaticMethods, methodName, type, allowGuessedClosure);
 
 			// An IFormattable type can be written with the invariant culture, so prefer an overload that
 			// reads it back with the invariant culture: otherwise a value written under one culture
@@ -158,7 +176,7 @@ public class RoundTripStringJsonConverterFactory : JsonConverterFactory
 		}
 
 		MethodInfo[] publicStaticMethods = type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.FlattenHierarchy);
-		return GetUsableConversionMethods(publicStaticMethods, conversionMethod.Name, type)
+		return GetUsableConversionMethods(publicStaticMethods, conversionMethod.Name, type, IsGuessedClosure(conversionMethod))
 			.FirstOrDefault(m => m.GetParameters().Length == 1);
 	}
 
@@ -169,10 +187,12 @@ public class RoundTripStringJsonConverterFactory : JsonConverterFactory
 	/// <param name="publicStaticMethods">The type's public static methods.</param>
 	/// <param name="methodName">The conversion method name.</param>
 	/// <param name="type">The type to convert to.</param>
+	/// <param name="allowGuessedClosure">Whether a generic method may be closed over the type when its type parameter is not its result type.</param>
 	/// <returns>The usable overloads.</returns>
-	private static MethodInfo[] GetUsableConversionMethods(MethodInfo[] publicStaticMethods, string methodName, Type type) =>
+	private static MethodInfo[] GetUsableConversionMethods(MethodInfo[] publicStaticMethods, string methodName, Type type, bool allowGuessedClosure) =>
 		[.. publicStaticMethods
 			.Where(m => m.Name == methodName && !IsDeclaredOnRuntimeBase(m))
+			.Where(m => allowGuessedClosure || !IsGuessedClosure(m))
 			.Select(m => CloseOverType(m, type))
 			.OfType<MethodInfo>()
 			.Where(m => IsUsableConversionMethod(m, type))];
@@ -218,6 +238,25 @@ public class RoundTripStringJsonConverterFactory : JsonConverterFactory
 			parameters[0].ParameterType == typeof(string) &&
 			parameters.Skip(1).All(p => p.ParameterType == typeof(IFormatProvider) || p.IsOptional) &&
 			method.ReturnType == type;
+	}
+
+	/// <summary>
+	/// Determines whether closing a generic method over the type to convert to would be a guess: it is
+	/// generic, but its single type parameter is not its return type, so nothing says the parameter
+	/// stands for that type. <c>static T FromString&lt;T&gt;(string)</c> is not a guess.
+	/// </summary>
+	/// <param name="method">The candidate method, open or closed.</param>
+	/// <returns>True if closing the method over the type would be a guess; otherwise, false.</returns>
+	private static bool IsGuessedClosure(MethodInfo method)
+	{
+		if (!method.IsGenericMethod)
+		{
+			return false;
+		}
+
+		MethodInfo definition = method.IsGenericMethodDefinition ? method : method.GetGenericMethodDefinition();
+		Type[] typeParameters = definition.GetGenericArguments();
+		return typeParameters.Length != 1 || definition.ReturnType != typeParameters[0];
 	}
 
 	/// <summary>
