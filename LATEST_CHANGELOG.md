@@ -1,6 +1,6 @@
-## v1.0.83 (patch)
+## v1.0.84-pre.1 (prerelease)
 
-Changes since v1.0.82:
+Changes since v1.0.83:
 
-- Prefer Parse over a generic FromString whose type parameter is not its result [patch] (Claude)
+- Bump the ktsu group with 9 updates (dependabot[bot])
 
