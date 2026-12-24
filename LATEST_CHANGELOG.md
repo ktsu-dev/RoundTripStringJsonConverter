@@ -1,6 +1,6 @@
-## v1.0.83-pre.2 (prerelease)
+## v1.0.83 (patch)
 
-Changes since v1.0.83-pre.1:
+Changes since v1.0.82:
 
-- Bump Polyfill from 12.0.0 to 12.1.0 (dependabot[bot])
+- Prefer Parse over a generic FromString whose type parameter is not its result [patch] (Claude)
 
